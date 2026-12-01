@@ -12,7 +12,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 @dataclass
 class Settings:
     # Paths
-    data_dir: Path = PROJECT_ROOT / "data"
+    data_dir: Path = PROJECT_ROOT / "data" / "docs"
     persist_dir: Path = PROJECT_ROOT / "data" / "vector_store"
     collection_name: str = "documents"
 

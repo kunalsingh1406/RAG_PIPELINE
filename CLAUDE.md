@@ -24,7 +24,8 @@ uv add <package>                          # add a dependency (updates pyproject.
 src/rag/
   config.py        Settings dataclass: the single source of truth for paths, models, chunking, top_k
   loader.py        files -> LangChain Documents; adds source_file, file_type, category (= parent folder)
-  chunker.py       RecursiveCharacterTextSplitter; adds chunk_index per source file
+  chunker.py       .md split on #/## headings first, then RecursiveCharacterTextSplitter for long sections;
+                   prepends "Title > Section" to each chunk; adds title, section, chunk_index metadata
   embeddings.py    SentenceTransformer, normalize_embeddings=True
   vector_store.py  Chroma, hnsw:space=cosine, ID = sha256(source_file::content)[:16]
   retriever.py     score = 1 - cosine distance; returns RetrievedChunk dataclasses
@@ -33,7 +34,9 @@ src/rag/
 src/evaluation.py  LEGACY evaluator; its metrics are heuristic placeholders, being replaced (see Roadmap)
 main.py            argparse CLI over RAGPipeline
 notebook/          original exploratory notebooks; reference only, they use the old `pdf_documents` collection
-data/              source documents; data/vector_store/ is the persisted Chroma DB (generated)
+data/docs/<category>/*.md   the corpus: 8 support policies, 55 sections (one rule per ## section)
+data/pdf, data/text_files   legacy corpus (attention paper), no longer ingested
+data/vector_store/          persisted Chroma DB (generated)
 ```
 
 Flow: `ingest`: load -> split -> embed -> upsert. `ask`: embed query -> top-k cosine search -> prompt with numbered context -> LLM -> answer with [n] citations.
@@ -46,6 +49,7 @@ Flow: `ingest`: load -> split -> embed -> upsert. `ask`: embed query -> top-k co
 - The generator must answer only from context and return `NO_ANSWER` verbatim when it can't. Evaluation detects refusals by exact match.
 - Match the existing style: module docstring, type hints, short comments explaining *why*, `print` for CLI progress (no logging framework yet).
 - Import as `from src.rag import ...` from the project root.
+- Corpus docs: one rule per `##` section, each section self-contained (no "these"/"above"), concrete numbers. The platform is fictional; no real company names, branding or terms. Run `ingest --reset` after editing docs.
 
 ## Gotchas
 
@@ -53,6 +57,7 @@ Flow: `ingest`: load -> split -> embed -> upsert. `ask`: embed query -> top-k co
 - **Groq retires models.** `llama-3.3-70b-versatile` returns 404 as of Dec 2026; the current model is `openai/gpt-oss-120b`. List available models with `Groq().models.list()`.
 - The Chroma DB also contains the legacy `pdf_documents` collection (~215 duplicated chunks). The app uses `documents`.
 - `data/vector_store/` is still tracked in git even though it's generated output.
+- Known retrieval failure (the baseline to beat in Phase 6): "my food came 30 mins late, what do I get?" ranks `refund_policy.md › Late delivery compensation` 9th (vocabulary mismatch), so the bot refuses. "what compensation do I get for a late delivery?" ranks it 1st.
 
 ## Roadmap
 
@@ -60,8 +65,8 @@ Flow: `ingest`: load -> split -> embed -> upsert. `ask`: embed query -> top-k co
 |---|---|
 | 0. Concept refresher | Done |
 | 1. Restructure into `src/rag/`, cosine scores, idempotent ingest, grounded prompt | Done |
-| 2. Food-delivery support docs (refunds, cancellations, delays, membership, food safety, partner FAQ) | Next |
-| 3. Labelled test set: questions -> gold chunk IDs, plus unanswerable questions | |
+| 2. Food-delivery support docs + heading-aware chunking | Done |
+| 3. Labelled test set: questions -> gold chunk IDs, plus unanswerable questions | Next |
 | 4. Retrieval metrics: Recall@k, MRR, nDCG; pick `min_score` from data | |
 | 5. Generation metrics: faithfulness, answer relevance, refusal accuracy (LLM-as-judge) | |
 | 6. Experiments: chunk size, hybrid BM25 + vector, reranker, with a before/after results table | |

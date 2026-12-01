@@ -21,6 +21,8 @@ class RetrievedChunk:
     @property
     def citation(self) -> str:
         source = self.metadata.get("source_file", "unknown")
+        if "section" in self.metadata:
+            return f"{source} › {self.metadata['section']}"
         page = self.metadata.get("page")
         return f"{source} (page {page + 1})" if isinstance(page, int) else source
 
