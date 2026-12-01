@@ -2,7 +2,7 @@
 
 A retrieval-augmented generation (RAG) assistant that answers customer-support questions for a food-delivery platform (refunds, cancellations, delivery delays, membership and more) using only the policy documents it's given. It cites its sources and refuses when the documents don't contain the answer.
 
-> **Status:** Phase 2 of 6 complete (pipeline + support document set). A real evaluation suite is in progress. See [Roadmap](#roadmap).
+> **Status:** Phase 3 of 6 complete (pipeline, support documents, labelled test set). Metrics are next. See [Roadmap](#roadmap).
 
 ## How it works
 
@@ -67,8 +67,10 @@ Asked the way customers talk, "my food came 30 mins late, what do I get?" ranks 
 ```
 main.py              CLI
 src/rag/             config, loader, chunker, embeddings, vector_store, retriever, generator, pipeline
-src/evaluation.py    legacy evaluator (being replaced in Phases 3–5)
+src/eval/            evaluation: dataset loading and validation (metrics coming in Phases 4–5)
+src/evaluation.py    legacy evaluator (being replaced)
 data/docs/           the support-policy corpus, one folder per category
+data/eval/           labelled test set
 data/vector_store/   the generated index
 notebook/            original exploratory notebooks
 ```
@@ -77,10 +79,27 @@ notebook/            original exploratory notebooks
 
 - [x] **Phase 1:** modular pipeline, cosine scoring, idempotent ingestion, grounded prompt
 - [x] **Phase 2:** food-delivery support document set, heading-aware chunking
-- [ ] **Phase 3:** labelled evaluation set (questions mapped to the chunks that answer them, plus unanswerable questions)
+- [x] **Phase 3:** labelled evaluation set: 52 questions mapped to the sections that answer them, plus unanswerable questions
 - [ ] **Phase 4:** retrieval metrics: Recall@k, MRR, nDCG
 - [ ] **Phase 5:** answer metrics: faithfulness, relevance, refusal accuracy
 - [ ] **Phase 6:** experiments: chunk size, hybrid BM25 + vector search, reranking
+
+## Evaluation set
+
+52 hand-labelled questions in `data/eval/test_set.jsonl`, each mapped to the policy section(s) that answer it:
+
+| Type | Count | Example |
+|---|---|---|
+| direct | 11 | "How long does a refund to UPI take?" |
+| colloquial | 13 | "they forgot my coke in the bag" |
+| hinglish | 5 | "order late aaya, kuch milega kya?" |
+| typo | 4 | "refnd for misssing item" |
+| multi_section | 3 | "Plus member, 2 km away, ₹120 order: what fees?" |
+| trick | 5 | "Does Plus membership waive the rain fee?" (no) |
+| partner | 4 | "When do restaurants get paid?" |
+| unanswerable | 7 | "Where is my order #48213 right now?" (should refuse) |
+
+Labels reference sections rather than chunk IDs, so they stay valid across chunking experiments. `python -m src.eval.dataset` checks every label against the corpus.
 
 ## Results
 

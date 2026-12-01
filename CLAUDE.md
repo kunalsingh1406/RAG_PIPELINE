@@ -13,6 +13,7 @@ uv sync                                   # install deps into .venv
 uv run python main.py ingest              # load -> chunk -> embed -> upsert into Chroma
 uv run python main.py ingest --reset      # drop the collection first
 uv run python main.py ask "question"      # retrieve + generate, prints answer and sources
+uv run python -m src.eval.dataset         # validate test-set labels against the corpus
 uv add <package>                          # add a dependency (updates pyproject.toml + uv.lock)
 ```
 
@@ -31,11 +32,14 @@ src/rag/
   retriever.py     score = 1 - cosine distance; returns RetrievedChunk dataclasses
   generator.py     grounded system prompt + Groq LLM; fixed NO_ANSWER refusal string
   pipeline.py      RAGPipeline.ingest() / .ask(); Generator is created lazily
+src/eval/
+  dataset.py       TestCase, load_test_set(), validate(): every label must exist in the corpus
 src/evaluation.py  LEGACY evaluator; its metrics are heuristic placeholders, being replaced (see Roadmap)
 main.py            argparse CLI over RAGPipeline
 notebook/          original exploratory notebooks; reference only, they use the old `pdf_documents` collection
 data/docs/<category>/*.md   the corpus: 8 support policies, 55 sections (one rule per ## section)
 data/pdf, data/text_files   legacy corpus (attention paper), no longer ingested
+data/eval/test_set.jsonl    52 labelled questions (see Evaluation below)
 data/vector_store/          persisted Chroma DB (generated)
 ```
 
@@ -50,6 +54,15 @@ Flow: `ingest`: load -> split -> embed -> upsert. `ask`: embed query -> top-k co
 - Match the existing style: module docstring, type hints, short comments explaining *why*, `print` for CLI progress (no logging framework yet).
 - Import as `from src.rag import ...` from the project root.
 - Corpus docs: one rule per `##` section, each section self-contained (no "these"/"above"), concrete numbers. The platform is fictional; no real company names, branding or terms. Run `ingest --reset` after editing docs.
+
+## Evaluation data
+
+`data/eval/test_set.jsonl`, one JSON object per line: `id`, `type`, `question`, `relevant`, `reference_answer`.
+- `relevant` holds **section labels** `"<source_file>#<## heading>"`, not chunk IDs, so labels survive chunking changes. A retrieved chunk is a hit if `section_key(chunk.metadata)` is in `relevant`.
+- `relevant: []` means unanswerable: the correct behaviour is the `NO_ANSWER` refusal.
+- Types: direct, colloquial, hinglish, typo, multi_section, trick, partner, unanswerable. Report metrics per type, not just overall.
+- Renaming a `##` heading in a doc breaks its labels. Run `python -m src.eval.dataset` after editing docs or the test set.
+- The questions were written by the same author as the docs, which biases them toward the docs' wording. Prefer adding real or paraphrased user queries over more author-written ones.
 
 ## Gotchas
 
@@ -66,8 +79,8 @@ Flow: `ingest`: load -> split -> embed -> upsert. `ask`: embed query -> top-k co
 | 0. Concept refresher | Done |
 | 1. Restructure into `src/rag/`, cosine scores, idempotent ingest, grounded prompt | Done |
 | 2. Food-delivery support docs + heading-aware chunking | Done |
-| 3. Labelled test set: questions -> gold chunk IDs, plus unanswerable questions | Next |
-| 4. Retrieval metrics: Recall@k, MRR, nDCG; pick `min_score` from data | |
+| 3. Labelled test set: 52 questions -> gold section labels, incl. unanswerable | Done |
+| 4. Retrieval metrics: Recall@k, MRR, nDCG; pick `min_score` from data | Next |
 | 5. Generation metrics: faithfulness, answer relevance, refusal accuracy (LLM-as-judge) | |
 | 6. Experiments: chunk size, hybrid BM25 + vector, reranker, with a before/after results table | |
 
