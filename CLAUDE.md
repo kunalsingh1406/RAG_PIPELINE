@@ -14,6 +14,7 @@ uv run python main.py ingest              # load -> chunk -> embed -> upsert int
 uv run python main.py ingest --reset      # drop the collection first
 uv run python main.py ask "question"      # retrieve + generate, prints answer and sources
 uv run python -m src.eval.dataset         # validate test-set labels against the corpus
+uv run python -m src.eval.retrieval --name <label>   # retrieval metrics -> data/eval/results/retrieval_<label>_<ts>.json
 uv add <package>                          # add a dependency (updates pyproject.toml + uv.lock)
 ```
 
@@ -34,6 +35,7 @@ src/rag/
   pipeline.py      RAGPipeline.ingest() / .ask(); Generator is created lazily
 src/eval/
   dataset.py       TestCase, load_test_set(), validate(): every label must exist in the corpus
+  retrieval.py     Hit/Recall/Precision/nDCG@{1,3,5,10}, MRR, per-type breakdown, min_score sweep, miss list
 src/evaluation.py  LEGACY evaluator; its metrics are heuristic placeholders, being replaced (see Roadmap)
 main.py            argparse CLI over RAGPipeline
 notebook/          original exploratory notebooks; reference only, they use the old `pdf_documents` collection
@@ -62,6 +64,9 @@ Flow: `ingest`: load -> split -> embed -> upsert. `ask`: embed query -> top-k co
 - `relevant: []` means unanswerable: the correct behaviour is the `NO_ANSWER` refusal.
 - Types: direct, colloquial, hinglish, typo, multi_section, trick, partner, unanswerable. Report metrics per type, not just overall.
 - Renaming a `##` heading in a doc breaks its labels. Run `python -m src.eval.dataset` after editing docs or the test set.
+- Retrieval eval fetches 20 chunks and collapses them to unique sections before scoring, so metrics stay comparable when one section becomes several chunks.
+- Baseline (MiniLM, heading chunks, k=5): Recall@5 0.944, MRR 0.881, Recall@1 0.800. Weakest types: colloquial (R@1 0.615), multi_section (R@1 0.333), hinglish (R@5 0.800).
+- `min_score` stays 0.0 **on purpose**: top-1 scores don't separate answerable from unanswerable ("hair in my biryani" 0.125 vs "best biryani near me" 0.127; "grocery refund policy" 0.706). Unanswerable questions are handled by the LLM refusal. Don't add a score cutoff without re-running the sweep.
 - The questions were written by the same author as the docs, which biases them toward the docs' wording. Prefer adding real or paraphrased user queries over more author-written ones.
 
 ## Gotchas
@@ -70,7 +75,7 @@ Flow: `ingest`: load -> split -> embed -> upsert. `ask`: embed query -> top-k co
 - **Groq retires models.** `llama-3.3-70b-versatile` returns 404 as of Dec 2026; the current model is `openai/gpt-oss-120b`. List available models with `Groq().models.list()`.
 - The Chroma DB also contains the legacy `pdf_documents` collection (~215 duplicated chunks). The app uses `documents`.
 - `data/vector_store/` is still tracked in git even though it's generated output.
-- Known retrieval failure (the baseline to beat in Phase 6): "my food came 30 mins late, what do I get?" ranks `refund_policy.md › Late delivery compensation` 9th (vocabulary mismatch), so the bot refuses. "what compensation do I get for a late delivery?" ranks it 1st.
+- Baseline misses at k=5: q11 "my food came 30 mins late" (gold at rank 9), q24 "COD pe refund kaise milega?" (rank 6), q33 multi-section (second section missing). These are the targets for Phase 6.
 
 ## Roadmap
 
@@ -80,8 +85,8 @@ Flow: `ingest`: load -> split -> embed -> upsert. `ask`: embed query -> top-k co
 | 1. Restructure into `src/rag/`, cosine scores, idempotent ingest, grounded prompt | Done |
 | 2. Food-delivery support docs + heading-aware chunking | Done |
 | 3. Labelled test set: 52 questions -> gold section labels, incl. unanswerable | Done |
-| 4. Retrieval metrics: Recall@k, MRR, nDCG; pick `min_score` from data | Next |
-| 5. Generation metrics: faithfulness, answer relevance, refusal accuracy (LLM-as-judge) | |
+| 4. Retrieval metrics + baseline; `min_score` sweep (no cutoff justified) | Done |
+| 5. Generation metrics: faithfulness, answer relevance, refusal accuracy (LLM-as-judge) | Next |
 | 6. Experiments: chunk size, hybrid BM25 + vector, reranker, with a before/after results table | |
 
 ## Working with the user

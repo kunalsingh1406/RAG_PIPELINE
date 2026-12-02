@@ -2,7 +2,7 @@
 
 A retrieval-augmented generation (RAG) assistant that answers customer-support questions for a food-delivery platform (refunds, cancellations, delivery delays, membership and more) using only the policy documents it's given. It cites its sources and refuses when the documents don't contain the answer.
 
-> **Status:** Phase 3 of 6 complete (pipeline, support documents, labelled test set). Metrics are next. See [Roadmap](#roadmap).
+> **Status:** Phase 4 of 6 complete (pipeline, support documents, labelled test set, retrieval baseline). Answer-quality metrics are next. See [Roadmap](#roadmap).
 
 ## How it works
 
@@ -44,6 +44,7 @@ echo "GROQ_API_KEY=your_key_here" > .env
 uv run python main.py ingest                 # index everything under data/docs/
 uv run python main.py ingest --reset         # rebuild the index from scratch
 uv run python main.py ask "does Plus membership remove the rain fee?"
+uv run python -m src.eval.retrieval --name baseline   # retrieval metrics on the test set
 ```
 
 Example output:
@@ -67,10 +68,10 @@ Asked the way customers talk, "my food came 30 mins late, what do I get?" ranks 
 ```
 main.py              CLI
 src/rag/             config, loader, chunker, embeddings, vector_store, retriever, generator, pipeline
-src/eval/            evaluation: dataset loading and validation (metrics coming in Phases 4–5)
+src/eval/            evaluation: dataset validation, retrieval metrics (answer metrics in Phase 5)
 src/evaluation.py    legacy evaluator (being replaced)
 data/docs/           the support-policy corpus, one folder per category
-data/eval/           labelled test set
+data/eval/           labelled test set and saved results
 data/vector_store/   the generated index
 notebook/            original exploratory notebooks
 ```
@@ -80,7 +81,7 @@ notebook/            original exploratory notebooks
 - [x] **Phase 1:** modular pipeline, cosine scoring, idempotent ingestion, grounded prompt
 - [x] **Phase 2:** food-delivery support document set, heading-aware chunking
 - [x] **Phase 3:** labelled evaluation set: 52 questions mapped to the sections that answer them, plus unanswerable questions
-- [ ] **Phase 4:** retrieval metrics: Recall@k, MRR, nDCG
+- [x] **Phase 4:** retrieval metrics: Recall@k, MRR, nDCG, plus a baseline
 - [ ] **Phase 5:** answer metrics: faithfulness, relevance, refusal accuracy
 - [ ] **Phase 6:** experiments: chunk size, hybrid BM25 + vector search, reranking
 
@@ -103,4 +104,19 @@ Labels reference sections rather than chunk IDs, so they stay valid across chunk
 
 ## Results
 
-No metrics reported yet. Numbers will be added here once they've been measured against the labelled test set (Phase 4 onwards).
+### Retrieval baseline
+`all-MiniLM-L6-v2`, heading-based chunks, 45 answerable questions. Scored at the section level.
+
+| k | Hit@k | Recall@k | nDCG@k |
+|---|---|---|---|
+| 1 | 0.822 | 0.800 | 0.822 |
+| 3 | 0.933 | 0.911 | 0.877 |
+| 5 | 0.956 | 0.944 | 0.891 |
+| 10 | 1.000 | 0.989 | 0.905 |
+
+**MRR 0.881.** By type, Recall@1 is 0.909 for direct questions but **0.615 for colloquial** ones, and Recall@5 for Hinglish is 0.800. The system works best when customers phrase things like the policy does.
+
+**Caveats:** the questions were written by the documents' author (scores are likely optimistic), and with n=45 one question is worth about 2 points of recall.
+
+### Why there's no similarity cutoff
+A sweep over `min_score` found no value that separates answerable from unanswerable questions. "Found a hair in my biryani" (should answer) scores 0.125, "best biryani near me" (should refuse) scores 0.127, and "refund policy for grocery orders" (should refuse) scores 0.706. Cosine similarity measures topic closeness, not whether the answer is present, so refusals are left to the grounded prompt and measured in Phase 5.
